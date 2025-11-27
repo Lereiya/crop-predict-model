@@ -6,7 +6,7 @@ import { Footer } from "@/components/Footer";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "sonner";
-import { User, LogOut, TrendingUp, MapPin, Calendar } from "lucide-react";
+import { User, LogOut, TrendingUp, MapPin, BarChart3 } from "lucide-react";
 
 const Dashboard = () => {
   const [user, setUser] = useState<any>(null);
@@ -86,6 +86,7 @@ const Dashboard = () => {
       <Navbar />
       <div className="container mx-auto px-4 pt-24 pb-12">
         <div className="max-w-6xl mx-auto">
+          
           {/* Header */}
           <div className="flex justify-between items-center mb-8">
             <div>
@@ -151,7 +152,7 @@ const Dashboard = () => {
               className="h-24 text-lg"
               onClick={() => toast.info("Analytics coming soon")}
             >
-              <Calendar className="mr-2 h-6 w-6" />
+              <BarChart3 className="mr-2 h-6 w-6" />
               View Analytics
             </Button>
           </div>
