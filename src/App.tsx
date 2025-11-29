@@ -9,6 +9,8 @@ import Index from "./pages/Index";
 import Auth from "./pages/Auth";
 import Predict from "./pages/Predict";
 import Dashboard from "./pages/Dashboard";
+import FarmsPage from "./pages/FarmsPage";
+import AnalyticsPage from "./pages/AnalyticsPage"; // ← ADD THIS IMPORT
 import NotFound from "./pages/NotFound";
 import ErrorFallback from "./components/ErrorFallback";
 import ProtectedRoute from "./components/ProtectedRoute";
@@ -36,8 +38,10 @@ interface RouteConfig {
 const routes: RouteConfig[] = [
   { path: "/", component: Index },
   { path: "/auth", component: Auth },
-  { path: "/predict", component: Predict },
+  { path: "/predict", component: Predict, protected: true },
   { path: "/dashboard", component: Dashboard, protected: true },
+  { path: "/farms", component: FarmsPage, protected: true },
+  { path: "/analytics", component: AnalyticsPage, protected: true }, // ← ADD THIS LINE
 ];
 
 const App = () => (

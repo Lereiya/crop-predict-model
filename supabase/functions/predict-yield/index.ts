@@ -1,3 +1,6 @@
+// @ts-nocheck
+// Deno environment - ignore TypeScript errors in VS Code
+
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
@@ -23,15 +26,15 @@ serve(async (req) => {
     );
 
     // Get user
-    const {
-      data: { user },
-      error: authError,
-    } = await supabaseClient.auth.getUser();
-
+    const { data: { user }, error: authError } = await supabaseClient.auth.getUser();
     if (authError || !user) {
-      throw new Error("Unauthorized");
+      return new Response(JSON.stringify({ error: "Unauthorized" }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+        status: 401,
+      });
     }
 
+    const requestData = await req.json();
     const {
       county,
       crop,
@@ -43,20 +46,17 @@ serve(async (req) => {
       phosphorus,
       potassium,
       organicMatter,
-    } = await req.json();
+    } = requestData;
 
-    console.log("Prediction request:", {
-      county,
-      crop,
-      season,
-      area,
-      soilType,
-      ph,
-      nitrogen,
-      phosphorus,
-      potassium,
-      organicMatter,
-    });
+    console.log("Prediction request from user:", user.id, { county, crop, season });
+
+    // Validate required fields
+    if (!county || !crop || !season || !area) {
+      return new Response(JSON.stringify({ error: "Missing required fields" }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+        status: 400,
+      });
+    }
 
     // Call Lovable AI for ML prediction
     const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
@@ -64,6 +64,7 @@ serve(async (req) => {
       throw new Error("LOVABLE_API_KEY is not configured");
     }
 
+    // ADD THE MISSING AI PROMPT AND API CALL CODE
     const aiPrompt = `You are an agricultural AI expert specializing in crop yield prediction for Kenya.
 
 Based on the following data, predict the crop yield in tons per hectare and provide farming recommendations:
@@ -167,31 +168,33 @@ Provide your response in the following JSON format ONLY (no markdown, no code bl
       };
     }
 
-    // Store prediction in database
-    const { data: farmData } = await supabaseClient
+    // Get user's first farm (if exists)
+    const { data: farmData, error: farmError } = await supabaseClient
       .from("farms")
       .select("id")
       .eq("user_id", user.id)
-      .limit(1)
-      .single();
+      .limit(1);
 
+    const farm_id = farmData && farmData.length > 0 ? farmData[0].id : null;
+
+    // Store prediction in database
     const { data: prediction, error: insertError } = await supabaseClient
       .from("predictions")
       .insert({
         user_id: user.id,
-        farm_id: farmData?.id || null,
+        farm_id: farm_id,
         crop_type: crop,
         season: season,
-        planting_area_hectares: area,
+        planting_area_hectares: parseFloat(area),
         predicted_yield: predictionData.predictedYield,
         confidence_score: predictionData.confidence,
         soil_data: {
           soil_type: soilType,
-          ph,
-          nitrogen,
-          phosphorus,
-          potassium,
-          organic_matter: organicMatter,
+          ph: parseFloat(ph),
+          nitrogen: parseFloat(nitrogen),
+          phosphorus: parseFloat(phosphorus),
+          potassium: parseFloat(potassium),
+          organic_matter: parseFloat(organicMatter),
         },
       })
       .select()
@@ -199,6 +202,7 @@ Provide your response in the following JSON format ONLY (no markdown, no code bl
 
     if (insertError) {
       console.error("Database insert error:", insertError);
+      // Don't throw - still return the prediction to user
     }
 
     // Return prediction

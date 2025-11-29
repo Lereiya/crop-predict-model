@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { Button } from "@/components/ui/button";
@@ -10,7 +11,7 @@ import { Slider } from "@/components/ui/slider";
 import { KENYA_COUNTIES, CROP_TYPES, SEASONS, SOIL_TYPES } from "@/lib/constants";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
-import { Loader2, TrendingUp, Check, ChevronsUpDown } from "lucide-react";
+import { Loader2, TrendingUp, Check, ChevronsUpDown, MapPin } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   Command,
@@ -26,25 +27,6 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 
-/**
- * Crop Yield Prediction Component
- * 
- * This component provides an interface for farmers to input agricultural data
- * and receive machine learning-powered yield predictions. It collects:
- * - Location data (county selection with search functionality)
- * - Crop information with extensive Kenyan crop options
- * - Soil composition and quality metrics
- * - Environmental factors
- * 
- * The component integrates with a backend ML model to generate predictions
- * and displays results with confidence scores and farming recommendations.
- * 
- * Key Features:
- * - Combobox selection for counties and crops with type-to-search
- * - Soil quality input with sliders and numeric inputs
- * - Real-time prediction results with visualization
- * - Responsive design for mobile and desktop
- */
 const Predict = () => {
   // State for API call status and prediction results
   const [loading, setLoading] = useState(false);
@@ -54,76 +36,121 @@ const Predict = () => {
   const [countyOpen, setCountyOpen] = useState(false);
   const [cropOpen, setCropOpen] = useState(false);
 
+  // Farm selection state
+  const [farms, setFarms] = useState<any[]>([]);
+  const [selectedFarm, setSelectedFarm] = useState<string>("");
+
   // Form state management for all input fields
-  const [county, setCounty] = useState("");          // Selected county from Kenyan counties list
-  const [crop, setCrop] = useState("");              // Selected crop type from available options
-  const [season, setSeason] = useState("");          // Planting season (long_rains, short_rains, dry_season)
-  const [area, setArea] = useState("");              // Farm area in hectares
-  const [soilType, setSoilType] = useState("");      // Soil classification (clay, sandy, loam, etc.)
-  const [ph, setPh] = useState([6.5]);               // Soil pH level (4.0 - 8.0 scale)
-  const [nitrogen, setNitrogen] = useState("");      // Nitrogen content in kg/hectare
-  const [phosphorus, setPhosphorus] = useState("");  // Phosphorus content in kg/hectare
-  const [potassium, setPotassium] = useState("");    // Potassium content in kg/hectare
-  const [organicMatter, setOrganicMatter] = useState(""); // Organic matter percentage
+  const [county, setCounty] = useState("");
+  const [crop, setCrop] = useState("");
+  const [season, setSeason] = useState("");
+  const [area, setArea] = useState("");
+  const [soilType, setSoilType] = useState("");
+  const [ph, setPh] = useState([6.5]);
+  const [nitrogen, setNitrogen] = useState("");
+  const [phosphorus, setPhosphorus] = useState("");
+  const [potassium, setPotassium] = useState("");
+  const [organicMatter, setOrganicMatter] = useState("");
+
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  /**
+   * Fetch user's farms for selection dropdown
+   */
+  useEffect(() => {
+    const fetchFarms = async () => {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session) {
+        const { data: farmsData, error } = await supabase
+          .from("farms")
+          .select("id, farm_name, county")
+          .eq("user_id", session.user.id)
+          .order("farm_name");
+        
+        if (error) {
+          console.error("Error fetching farms:", error);
+          toast.error("Failed to load farms");
+        } else {
+          setFarms(farmsData || []);
+        }
+      }
+    };
+
+    fetchFarms();
+  }, []);
+
+  /**
+   * Check if farm was preselected from Farms page
+   */
+  useEffect(() => {
+    if (location.state?.selectedFarm) {
+      setSelectedFarm(location.state.selectedFarm.id);
+      // Optionally pre-fill county if the farm has county data
+      const farm = farms.find(f => f.id === location.state.selectedFarm.id);
+      if (farm && farm.county) {
+        setCounty(farm.county);
+      }
+    }
+  }, [location.state, farms]);
 
   /**
    * Handles form submission for yield prediction
-   * 
-   * Process:
-   * 1. Validates and formats input data
-   * 2. Sends POST request to prediction API endpoint
-   * 3. Processes response and updates prediction state
-   * 4. Handles errors and loading states appropriately
-   * 
-   * The API expects specific soil and environmental parameters
-   * that are converted from form inputs to match the ML model requirements.
-   * 
-   * @param e - React form event for form submission handling
    */
   const handlePredict = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setPrediction(null);
 
+    // Validate required fields
+    if (!county || !crop || !season || !area || !soilType || !nitrogen || !phosphorus || !potassium || !organicMatter) {
+      toast.error("Please fill in all required fields");
+      setLoading(false);
+      return;
+    }
+
     try {
-      // Send prediction request to backend API
-      const response = await fetch('http://localhost:8000/api/v1/predict', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          // Environmental factors (currently using defaults - can be extended with weather API)
-          temperature: 25,        // Celsius - default optimal temperature
-          rainfall: 1000,         // mm/year - default average rainfall
-          humidity: 65,           // Percentage - default moderate humidity
-          
-          // Soil composition metrics from user inputs
-          soil_ph: ph[0],         // pH level from slider (4.0-8.0)
-          soil_nitrogen: parseFloat(nitrogen),     // Convert string to number
-          soil_phosphorus: parseFloat(phosphorus), // Convert string to number
-          soil_potassium: parseFloat(potassium),   // Convert string to number
-          
-          // Crop and farming context
-          crop_type: CROP_TYPES.findIndex(c => c.value === crop), // Convert to numeric index for ML model
-          season: SEASONS.findIndex(s => s.value === season),     // Convert to numeric index for ML model
-          farm_size: parseFloat(area),             // Farm area in hectares
-        }),
+      // Get current session for authentication
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) {
+        toast.error("Please sign in to make predictions");
+        navigate("/auth");
+        return;
+      }
+
+      // Prepare request data for Supabase function
+      const requestData = {
+        county,
+        crop,
+        season,
+        area,
+        soilType,
+        ph: ph[0].toString(),
+        nitrogen,
+        phosphorus,
+        potassium,
+        organicMatter,
+        farm_id: selectedFarm || null,
+      };
+
+      console.log("Sending prediction request:", requestData);
+
+      // Call Supabase Edge Function
+      const { data, error } = await supabase.functions.invoke('predict-yield', {
+        body: requestData
       });
 
-      if (!response.ok) throw new Error('Prediction failed');
+      if (error) {
+        throw new Error(error.message || "Prediction failed");
+      }
 
-      const data = await response.json();
-      
       // Format prediction response for display
       setPrediction({
-        predictedYield: data.predicted_yield / 1000, // Convert kg to tons for display
-        confidence: data.confidence,                  // Model confidence percentage
-        recommendation: {
-          fertilizer: "NPK 23:23:0 based on soil analysis",
-          plantingDate: "Early in the season",
-          irrigation: "Moderate irrigation recommended"
-        }
+        predictedYield: data.predictedYield,
+        confidence: data.confidence,
+        recommendation: data.recommendation,
+        factors: data.factors,
+        farmContext: data.farmContext
       });
       
       toast.success("Prediction completed successfully!");
@@ -135,6 +162,24 @@ const Predict = () => {
     }
   };
 
+  /**
+   * Reset form to initial state
+   */
+  const handleReset = () => {
+    setCounty("");
+    setCrop("");
+    setSeason("");
+    setArea("");
+    setSoilType("");
+    setPh([6.5]);
+    setNitrogen("");
+    setPhosphorus("");
+    setPotassium("");
+    setOrganicMatter("");
+    setSelectedFarm("");
+    setPrediction(null);
+  };
+
   return (
     <div className="min-h-screen bg-background">
       <Navbar />
@@ -144,7 +189,7 @@ const Predict = () => {
           <div className="text-center mb-8">
             <h1 className="text-4xl font-bold mb-4">Crop Yield Prediction</h1>
             <p className="text-lg text-muted-foreground">
-              Enter your farm details to get ML-powered yield predictions
+              Enter your farm details to get AI-powered yield predictions
             </p>
           </div>
 
@@ -161,9 +206,44 @@ const Predict = () => {
               <CardContent>
                 <form onSubmit={handlePredict} className="space-y-6">
                   
+                  {/* Farm Selection Dropdown - FIXED */}
+                  <div className="space-y-2">
+                    <Label htmlFor="farm">Select Farm (Optional)</Label>
+                    <Select value={selectedFarm} onValueChange={setSelectedFarm}>
+                      <SelectTrigger>
+                        <SelectValue placeholder="Choose a farm for this prediction" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {/* FIX: Use "no-farm" instead of empty string for the "no selection" option */}
+                        <SelectItem value="no-farm">
+                          General Prediction (No specific farm)
+                        </SelectItem>
+                        {farms.map((farm) => (
+                          <SelectItem key={farm.id} value={farm.id}>
+                            <div className="flex items-center gap-2">
+                              <MapPin className="h-4 w-4" />
+                              {farm.farm_name}
+                              {farm.county && (
+                                <span className="text-xs text-muted-foreground">
+                                  ({farm.county})
+                                </span>
+                              )}
+                            </div>
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <p className="text-sm text-muted-foreground">
+                      {selectedFarm && selectedFarm !== "no-farm"
+                        ? "This prediction will be linked to the selected farm" 
+                        : "Linking predictions to farms helps organize your data better"
+                      }
+                    </p>
+                  </div>
+
                   {/* County Selection with Combobox */}
                   <div className="space-y-2">
-                    <Label htmlFor="county">County</Label>
+                    <Label htmlFor="county">County *</Label>
                     <Popover open={countyOpen} onOpenChange={setCountyOpen}>
                       <PopoverTrigger asChild>
                         <Button
@@ -211,7 +291,7 @@ const Predict = () => {
 
                   {/* Crop Type Selection with Combobox */}
                   <div className="space-y-2">
-                    <Label htmlFor="crop">Crop Type</Label>
+                    <Label htmlFor="crop">Crop Type *</Label>
                     <Popover open={cropOpen} onOpenChange={setCropOpen}>
                       <PopoverTrigger asChild>
                         <Button
@@ -235,12 +315,9 @@ const Predict = () => {
                               {CROP_TYPES.map((cropItem) => (
                                 <CommandItem
                                   key={cropItem.value}
-                                  value={cropItem.label}
+                                  value={cropItem.value} // Use value instead of label
                                   onSelect={(currentValue) => {
-                                    const selectedCrop = CROP_TYPES.find(
-                                      (c) => c.label === currentValue
-                                    );
-                                    setCrop(selectedCrop ? selectedCrop.value : "");
+                                    setCrop(currentValue === crop ? "" : currentValue);
                                     setCropOpen(false);
                                   }}
                                 >
@@ -262,7 +339,7 @@ const Predict = () => {
 
                   {/* Planting Season Selection */}
                   <div className="space-y-2">
-                    <Label htmlFor="season">Planting Season</Label>
+                    <Label htmlFor="season">Planting Season *</Label>
                     <Select value={season} onValueChange={setSeason} required>
                       <SelectTrigger id="season">
                         <SelectValue placeholder="Select season" />
@@ -279,7 +356,7 @@ const Predict = () => {
 
                   {/* Farm Area Input */}
                   <div className="space-y-2">
-                    <Label htmlFor="area">Planting Area (hectares)</Label>
+                    <Label htmlFor="area">Planting Area (hectares) *</Label>
                     <Input
                       id="area"
                       type="number"
@@ -299,7 +376,7 @@ const Predict = () => {
                     <div className="space-y-4">
                       {/* Soil Type Classification */}
                       <div className="space-y-2">
-                        <Label htmlFor="soilType">Soil Type</Label>
+                        <Label htmlFor="soilType">Soil Type *</Label>
                         <Select value={soilType} onValueChange={setSoilType} required>
                           <SelectTrigger id="soilType">
                             <SelectValue placeholder="Select soil type" />
@@ -319,7 +396,7 @@ const Predict = () => {
 
                       {/* Soil pH Level Slider */}
                       <div className="space-y-2">
-                        <Label>Soil pH: {ph[0].toFixed(1)}</Label>
+                        <Label>Soil pH: {ph[0].toFixed(1)} *</Label>
                         <Slider
                           value={ph}
                           onValueChange={setPh}
@@ -328,12 +405,17 @@ const Predict = () => {
                           step={0.1}
                           className="py-4"
                         />
+                        <div className="flex justify-between text-xs text-muted-foreground">
+                          <span>Acidic (4.0)</span>
+                          <span>Neutral (6.0)</span>
+                          <span>Alkaline (8.0)</span>
+                        </div>
                       </div>
 
                       {/* Soil Nutrient Grid - NPK Values */}
                       <div className="grid grid-cols-3 gap-4">
                         <div className="space-y-2">
-                          <Label htmlFor="nitrogen">N (kg/ha)</Label>
+                          <Label htmlFor="nitrogen">N (kg/ha) *</Label>
                           <Input
                             id="nitrogen"
                             type="number"
@@ -344,7 +426,7 @@ const Predict = () => {
                           />
                         </div>
                         <div className="space-y-2">
-                          <Label htmlFor="phosphorus">P (kg/ha)</Label>
+                          <Label htmlFor="phosphorus">P (kg/ha) *</Label>
                           <Input
                             id="phosphorus"
                             type="number"
@@ -355,7 +437,7 @@ const Predict = () => {
                           />
                         </div>
                         <div className="space-y-2">
-                          <Label htmlFor="potassium">K (kg/ha)</Label>
+                          <Label htmlFor="potassium">K (kg/ha) *</Label>
                           <Input
                             id="potassium"
                             type="number"
@@ -369,11 +451,13 @@ const Predict = () => {
 
                       {/* Organic Matter Input */}
                       <div className="space-y-2">
-                        <Label htmlFor="organicMatter">Organic Matter (%)</Label>
+                        <Label htmlFor="organicMatter">Organic Matter (%) *</Label>
                         <Input
                           id="organicMatter"
                           type="number"
                           step="0.1"
+                          min="0.1"
+                          max="10"
                           placeholder="2.5"
                           value={organicMatter}
                           onChange={(e) => setOrganicMatter(e.target.value)}
@@ -383,22 +467,38 @@ const Predict = () => {
                     </div>
                   </div>
 
-                  {/* Prediction Submission Button */}
-                  <Button type="submit" className="w-full" size="lg" disabled={loading}>
-                    {loading ? (
-                      <>
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                        Generating Prediction...
-                      </>
-                    ) : (
-                      "Generate Prediction"
-                    )}
-                  </Button>
+                  {/* Action Buttons */}
+                  <div className="flex gap-3">
+                    <Button 
+                      type="button" 
+                      variant="outline" 
+                      className="flex-1" 
+                      onClick={handleReset}
+                      disabled={loading}
+                    >
+                      Reset Form
+                    </Button>
+                    <Button 
+                      type="submit" 
+                      className="flex-1" 
+                      size="lg" 
+                      disabled={loading}
+                    >
+                      {loading ? (
+                        <>
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                          Generating Prediction...
+                        </>
+                      ) : (
+                        "Generate Prediction"
+                      )}
+                    </Button>
+                  </div>
                 </form>
               </CardContent>
             </Card>
 
-            {/* Prediction Results Card - Displayed after successful prediction */}
+            {/* Prediction Results Card */}
             {prediction && (
               <Card className="border-2 border-primary">
                 <CardHeader>
@@ -406,7 +506,14 @@ const Predict = () => {
                     <TrendingUp className="h-5 w-5" />
                     Prediction Results
                   </CardTitle>
-                  <CardDescription>ML-generated yield forecast</CardDescription>
+                  <CardDescription>
+                    AI-generated yield forecast
+                    {prediction.farmContext?.farm_name && (
+                      <span className="ml-2 text-primary">
+                        • Linked to: {prediction.farmContext.farm_name}
+                      </span>
+                    )}
+                  </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-6">
                   {/* Main Yield Prediction Display */}
@@ -423,7 +530,7 @@ const Predict = () => {
                   <div className="space-y-3">
                     <div className="flex justify-between items-center p-3 bg-muted rounded-lg">
                       <span className="text-sm font-medium">Confidence</span>
-                      <span className="text-sm font-bold">{prediction.confidence}%</span>
+                      <span className="text-sm font-bold text-green-600">{prediction.confidence}%</span>
                     </div>
 
                     <div className="flex justify-between items-center p-3 bg-muted rounded-lg">
@@ -436,27 +543,43 @@ const Predict = () => {
                     {/* Farming Recommendations Section */}
                     {prediction.recommendation && (
                       <div className="p-4 bg-accent/20 rounded-lg border border-accent">
-                        <h4 className="font-semibold mb-2">Recommendations</h4>
-                        <div className="space-y-2 text-sm">
+                        <h4 className="font-semibold mb-3">AI Recommendations</h4>
+                        <div className="space-y-3 text-sm">
                           {prediction.recommendation.fertilizer && (
-                            <p>
-                              <strong>Fertilizer:</strong> {prediction.recommendation.fertilizer}
-                            </p>
+                            <div>
+                              <strong className="text-primary">Fertilizer:</strong>
+                              <p className="mt-1">{prediction.recommendation.fertilizer}</p>
+                            </div>
                           )}
                           {prediction.recommendation.plantingDate && (
-                            <p>
-                              <strong>Optimal Planting:</strong>{" "}
-                              {prediction.recommendation.plantingDate}
-                            </p>
+                            <div>
+                              <strong className="text-primary">Optimal Planting:</strong>
+                              <p className="mt-1">{prediction.recommendation.plantingDate}</p>
+                            </div>
                           )}
                           {prediction.recommendation.irrigation && (
-                            <p>
-                              <strong>Irrigation:</strong> {prediction.recommendation.irrigation}
-                            </p>
+                            <div>
+                              <strong className="text-primary">Irrigation:</strong>
+                              <p className="mt-1">{prediction.recommendation.irrigation}</p>
+                            </div>
                           )}
                         </div>
                       </div>
                     )}
+
+                    {/* Success Message with Navigation */}
+                    <div className="text-center pt-4 border-t">
+                      <p className="text-sm text-muted-foreground mb-3">
+                        Prediction saved to your dashboard
+                      </p>
+                      <Button 
+                        variant="outline" 
+                        size="sm"
+                        onClick={() => navigate("/dashboard")}
+                      >
+                        View in Dashboard
+                      </Button>
+                    </div>
                   </div>
                 </CardContent>
               </Card>
